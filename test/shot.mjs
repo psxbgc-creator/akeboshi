@@ -1,0 +1,5 @@
+// node shot.mjs out.jpg "js code" [w h]
+import { chromium } from 'playwright'; import http from 'node:http'; import fs from 'node:fs';
+const [, , out, code, w = 1280, h = 720, page0 = 'dist/index.html'] = process.argv; const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(fs.readFileSync(page0)); }).listen(0); const port = srv.address().port;
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); const p = await b.newPage({ viewport: { width: +w, height: +h } }); p.on('console', (m) => console.log(m.text().slice(0, 1500))); p.on('pageerror', (e) => console.log('ERR', e.stack?.slice(0, 900))); await p.goto(`http://localhost:${port}/?shot`); await p.waitForFunction('window.ready', null, { timeout: 90000 });
+let i = 0; for (const c of code.split('@@')) { const r = await p.evaluate(c); if (r !== undefined) console.log(JSON.stringify(r)); await p.screenshot({ path: out.replace(/\.(\w+)$/, (i ? '_' + i : '') + '.$1'), type: 'jpeg', quality: 90 }); i++; } await b.close(); srv.close();

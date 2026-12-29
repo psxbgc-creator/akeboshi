@@ -1,0 +1,31 @@
+{
+  "name": "akeboshi",
+  "version": "1.0.0",
+  "description": "A giant of light defends a breakable Tokyo. Browser game built with three.js.",
+  "private": true,
+  "type": "module",
+  "license": "SEE LICENSE IN README.md",
+  "homepage": "https://akeboshi.neonprecinct.com",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:assets": "node build.mjs --fonts",
+    "test:ui": "node test/ui.mjs 780 360 touch phone && node test/ui.mjs 1280 720 \"\" pc",
+    "test:full": "node test/full.mjs",
+    "test:real": "node test/real.mjs",
+    "test:clip": "node test/clip.mjs"
+  },
+  "dependencies": {
+    "@fontsource/black-han-sans": "^6.0.0",
+    "@fontsource/dela-gothic-one": "^6.0.0",
+    "@fontsource/ibm-plex-sans-kr": "^6.0.0",
+    "@fontsource/noto-sans-jp": "^6.0.0",
+    "@fontsource/reggae-one": "^6.0.0",
+    "@fontsource/rocknroll-one": "^6.0.0",
+    "@fontsource/zen-antique": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.60.0"
+  }
+}
