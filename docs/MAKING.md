@@ -51,6 +51,7 @@ The scripts in `test/` open the built game in a headless browser (`npx playwrigh
 | `node test/ui.mjs 780 360 "touch&lang=ja" ja` | the same in one language (`ko`, `en`, `ja`, `zh`) |
 | `npm run test:full` | the autopilot plays to the ending on easy |
 | `npm run test:clip` | plays to the ending and measures how often bodies, vehicles, trains and people are inside a standing building |
+| `npm run test:fly` | how long each frame takes to compute during the flight |
 | `npm run test:real` | starts, pauses and resumes with all network access blocked |
 
 `test:ui` compares text boxes, so it can report the empty margins of large letters, or the corners of the round Attack and Guard buttons, as an overlap. Open the screenshot in `/tmp` before you change anything.

@@ -51,6 +51,7 @@ python signs.py
 | `node test/ui.mjs 780 360 "touch&lang=ja" ja` | 같은 검사를 한 언어로 (`ko`, `en`, `ja`, `zh`) |
 | `npm run test:full` | 자동 조종이 쉬움으로 결말까지 가는지 |
 | `npm run test:clip` | 결말까지 가면서 몸, 차, 전철, 사람이 서 있는 건물 속에 얼마나 들어가는지 |
+| `npm run test:fly` | 비행 중 한 프레임을 계산하는 데 걸리는 시간 |
 | `npm run test:real` | 통신을 모두 막고 시작, 일시정지, 계속하기가 되는지 |
 
 `test:ui`는 글자 칸끼리 비교하므로 큰 글자의 빈 여백이나 둥근 공격·방어 버튼의 네모 모서리를 겹침으로 알릴 때가 있습니다. 고치기 전에 `/tmp`에 저장된 화면을 먼저 보세요.

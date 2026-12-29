@@ -12,7 +12,8 @@
     "test:ui": "node test/ui.mjs 780 360 touch phone && node test/ui.mjs 1280 720 \"\" pc",
     "test:full": "node test/full.mjs",
     "test:real": "node test/real.mjs",
-    "test:clip": "node test/clip.mjs"
+    "test:clip": "node test/clip.mjs",
+    "test:fly": "node test/fly.mjs"
   },
   "dependencies": {
     "@fontsource/black-han-sans": "^6.0.0",

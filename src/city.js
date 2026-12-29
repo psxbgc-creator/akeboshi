@@ -6,7 +6,7 @@ import { MB, clip, area, inPoly, rng } from './mesh.js';
 import { cityMats, groundMat, treeMats } from './citymat.js';
 import { U } from './glsl.js';
 export const city = { scene: null, shadow: null, live: new Map(), q: { ground: 1024, radius: 3, props: 1 } };
-const mb = new MB(120000); let glowTex, glowCv, glowCx, treeG, tMat, renderer;
+const mb = new MB(120000); let glowTex, treeG, treeS, tMat, renderer;
 const SV = (i) => [(i % 16) / 16, 1 - Math.floor(i / 16) / 4 - .25, (i % 16 + 1) / 16, 1 - Math.floor(i / 16) / 4]; // 세로 간판 uv
 const SH = (i) => { const x = i % 4, y = 1024 + Math.floor(i / 4) * 96; return [x / 4, 1 - (y + 96) / 2048, (x + 1) / 4, 1 - y / 2048]; };
 const SA = (i) => [i / 4, 0, (i + 1) / 4, .125];
@@ -16,12 +16,12 @@ const SCOL = [[.3, .8, 1], [1, .85, .3], [1, .8, .2], [.2, .7, .45], [.3, .5, 1]
 
 export function initCity(r, scene, shadow, signs) {
   renderer = r; city.scene = scene; city.shadow = shadow; U.uSigns.value = signs;
-  glowCv = document.createElement('canvas'); glowCv.width = glowCv.height = 1024; glowCx = glowCv.getContext('2d', { willReadFrequently: false });
   const data = new Uint8Array(1024 * 1024 * 4); glowTex = new THREE.DataTexture(data, 1024, 1024); glowTex.wrapS = glowTex.wrapT = THREE.RepeatWrapping; glowTex.magFilter = glowTex.minFilter = THREE.LinearFilter; glowTex.needsUpdate = true; U.uGlow.value = glowTex; r.initTexture(glowTex);
   // 나무: 우그러진 잎뭉치 여러 개
-  const R = rng(5), gs = []; const blob = (x, y, z, s) => { const g = new THREE.IcosahedronGeometry(s, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i), b = p.getY(i), c = p.getZ(i), k = 1 + .32 * Math.sin(a * 2.1 + x * 3) * Math.cos(c * 2.3 + z) + .18 * Math.sin(b * 4 + y); p.setXYZ(i, a * k + x, b * k * .85 + y, c * k + z); } g.computeVertexNormals(); g.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(p.count).fill(1), 1)); return g; };
+  const mk = (det, lite) => { const R = rng(5), gs = [], bl = []; const blob = (x, y, z, s) => { bl.push([x, y, z, s]); const g = new THREE.IcosahedronGeometry(s, det), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i), b = p.getY(i), c = p.getZ(i), k = 1 + .32 * Math.sin(a * 2.1 + x * 3) * Math.cos(c * 2.3 + z) + .18 * Math.sin(b * 4 + y); p.setXYZ(i, a * k + x, b * k * .85 + y, c * k + z); } g.computeVertexNormals(); g.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(p.count).fill(1), 1)); return g; };
   gs.push(blob(0, 6.6, 0, 2.5)); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28 + R(); gs.push(blob(Math.cos(a) * 1.9, 4.6 + R() * 1.6, Math.sin(a) * 1.9, 1.5 + R() * .6)); }
-  const tk = new THREE.CylinderGeometry(.18, .34, 5, 5, 1, true).toNonIndexed(); tk.translate(0, 2.3, 0); tk.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(tk.attributes.position.count), 1)); gs.push(tk); for (const g of gs) g.deleteAttribute('uv'); treeG = mergeGeometries(gs); tMat = treeMats();
+  const tk = new THREE.CylinderGeometry(.18, .34, 5, 5, 1, true).toNonIndexed(); tk.translate(0, 2.3, 0); tk.setAttribute('aL', new THREE.BufferAttribute(new Float32Array(tk.attributes.position.count), 1)); gs.push(tk); for (const g of gs) g.deleteAttribute('uv'); const G = mergeGeometries(gs); if (!lite) return G; const A = G.attributes, n = A.position.count, keep = []; for (let i = 0; i < n; i += 3) { const c = [0, 1, 2].map((k) => (A.position.array[i * 3 + k] + A.position.array[i * 3 + 3 + k] + A.position.array[i * 3 + 6 + k]) / 3), own = Math.floor(i / 240); if (i >= bl.length * 240 || !bl.some((b, j) => j !== own && Math.hypot(c[0] - b[0], (c[1] - b[1]) / .85, c[2] - b[2]) < b[3] * .82)) keep.push(i, i + 1, i + 2); } G.setIndex(keep); const N = G.toNonIndexed(); return N; };
+  treeG = mk(1, city.q.radius < 3); treeS = city.q.radius < 3 ? mk(0) : treeG; tMat = treeMats();
 }
 // ── 건물 하나 ─────────────────────────────────────────
 const rect = (p) => { // 가장 긴 변 방향의 외접 사각형
@@ -103,24 +103,31 @@ function cocoon(b, p, h, sa, sb) { if (area(p) < 1000 && Math.abs(area(p)) < 100
 function tokyoTower(b) { mb.kind(9, 0, 0, 0); const x = b.cx, z = b.cz, H = 333, w = (y) => y < 145 ? 40 * Math.pow(1 - y / 170, 1.7) + 7.5 : y < 250 ? 9.2 - (y - 145) * .055 : Math.max(.5, 3.2 - (y - 250) * .034), ys = [0, 22, 42, 60, 76, 91, 105, 118, 131, 145, 157, 169, 181, 193, 205, 217, 229, 241, 252, 268, 285, 305, H]; const c = [[1, 1], [-1, 1], [-1, -1], [1, -1]], pt = (i, y) => [x + c[i][0] * w(y), y, z + c[i][1] * w(y)]; for (let j = 0; j < ys.length - 1; j++) for (let i = 0; i < 4; i++) { const k = (i + 1) % 4, t = ys[j] < 145 ? 1.7 - ys[j] * .006 : .6; mb.beam(pt(i, ys[j]), pt(i, ys[j + 1]), t * 1.5); if (j < 19) { mb.beam(pt(i, ys[j]), pt(k, ys[j + 1]), t * .7); mb.beam(pt(k, ys[j]), pt(i, ys[j + 1]), t * .7); } if (j) mb.beam(pt(i, ys[j]), pt(k, ys[j]), t * .8); } mb.kind(7, 0, 0, 0); mb.box(x, 142, z, 1, 0, 25, 11, 25, true, true); mb.lathe(x, 246, z, [[0, 0], [6.5, 1], [7, 6], [5, 8], [0, 8]], 14); mb.kind(4, 0, 0, 0); mb.box(x, 153, z, 1, 0, 26, 1.2, 26); mb.box(x, 141, z, 1, 0, 26, 1.2, 26, true, true); }
 // ── 땅 ───────────────────────────────────────────────
 const RC = ['#77787c', '#57585d', '#595a60', '#5c5d62', '#606165', '#66676a', '#6b6b6d', '#717072', '#988d83'];
-function ground(c, S) {
-  const cv = document.createElement('canvas'), mk = document.createElement('canvas'); cv.width = cv.height = S; mk.width = mk.height = S / 2; const g = cv.getContext('2d'), m = mk.getContext('2d'), k = S / CS; g.fillStyle = '#8b8a86'; g.fillRect(0, 0, S, S); m.fillStyle = '#000'; m.fillRect(0, 0, S, S);
-  g.setTransform(k, 0, 0, k, -c.x * k, -c.z * k); m.setTransform(k / 2, 0, 0, k / 2, -c.x * k / 2, -c.z * k / 2); g.lineJoin = g.lineCap = m.lineJoin = m.lineCap = 'round';
+function* ground(c, S, tmp) {
+  const T = (n) => { const t = new THREE.DataTexture(null, n, n); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.source.dataReady = false; t.needsUpdate = true; renderer.initTexture(t); return t; }, ta = T(S), tm = T(S / 2); tmp.push(ta, tm); yield;
+  const H = S / 2, [cv, mk] = tiles || (tiles = [0, 0].map(() => document.createElement('canvas'))); if (cv.width !== H) { cv.width = cv.height = H; mk.width = mk.height = H / 2; }
+  for (let q = 0; q < 4; q++) { const u = q & 1, v = q >> 1; yield* groundTile(c, S, u, v, cv, mk); put(ta, cv, u * H, v * H); yield; put(tm, mk, u * H / 2, v * H / 2); yield; }
+  put(ta); put(tm); return [ta, tm];
+}
+let tiles = null;
+function put(t, cv, x, y) { const gl = renderer.getContext(); renderer.state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(t).__webglTexture); if (!cv) { gl.generateMipmap(gl.TEXTURE_2D); return; } gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cv); }
+function* groundTile(c, S, tu, tv, cv, mk) {
+  const g = cv.getContext('2d'), m = mk.getContext('2d'), k = S / CS, ox = c.x + tu * CS / 2, oz = c.z + tv * CS / 2, hit = (r) => { let a = 1e9, b = 1e9, d = -1e9, e = -1e9; for (const p of r.p) { a = Math.min(a, p[0]); d = Math.max(d, p[0]); b = Math.min(b, p[1]); e = Math.max(e, p[1]); } const w = (r.w || 6) / 2 + 8; return a - w < ox + CS / 2 && d + w > ox && b - w < oz + CS / 2 && e + w > oz; }; for (const q of [g, m]) { q.setTransform(1, 0, 0, 1, 0, 0); q.setLineDash([]); } g.fillStyle = '#8b8a86'; g.fillRect(0, 0, S, S); m.fillStyle = '#000'; m.fillRect(0, 0, S, S);
+  g.setTransform(k, 0, 0, k, -ox * k, -oz * k); m.setTransform(k / 2, 0, 0, k / 2, -ox * k / 2, -oz * k / 2); g.lineJoin = g.lineCap = m.lineJoin = m.lineCap = 'round';
   const R = rng(c.x * 7 + c.z * 13 + 99991); for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(${R() < .5 ? '40,38,36' : '190,185,175'},${.05 + R() * .08})`; g.fillRect(c.x + R() * CS, c.z + R() * CS, 8 + R() * 30, 8 + R() * 30); }
   const path = (q, rings) => { q.beginPath(); for (const r of rings) { q.moveTo(r[0][0], r[0][1]); for (let i = 1; i < r.length; i++) q.lineTo(r[i][0], r[i][1]); q.closePath(); } };
   const line = (q, p) => { q.beginPath(); q.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) q.lineTo(p[i][0], p[i][1]); q.stroke(); };
   for (const a of c.areas) { const col = { 1: '#5f7040', 2: '#4a5c34', 3: '#7d7f74', 4: '#9c9288', 5: '#223c44' }[a.k]; g.fillStyle = col; path(g, a.R); g.fill('evenodd'); m.fillStyle = a.k < 3 ? '#0f0' : a.k === 5 ? '#00f' : '#000'; path(m, a.R); m.fill('evenodd'); if (a.k === 5) { g.strokeStyle = '#a19c92'; g.lineWidth = 1.6; g.stroke(); } if (a.k === 4) { g.save(); g.clip('evenodd'); g.strokeStyle = 'rgba(70,60,55,.35)'; g.lineWidth = .16; for (let i = 0; i < CS; i += 2.4) { line(g, [[c.x + i, c.z], [c.x + i, c.z + CS]]); line(g, [[c.x, c.z + i], [c.x + CS, c.z + i]]); } g.restore(); } }
-  const rs = c.roads.filter((r) => r.l < 1).sort((a, b) => b.c - a.c);
+  yield; const rs = c.roads.filter((r) => r.l < 1 && hit(r)).sort((a, b) => b.c - a.c);
   for (const r of rs) if (r.c >= 1 && r.c <= 5) { g.strokeStyle = '#a9a49b'; g.lineWidth = r.w + (r.c < 4 ? 9 : 5); line(g, r.p); m.strokeStyle = '#000'; m.lineWidth = g.lineWidth; line(m, r.p); }
   for (const r of rs) if (r.c >= 1 && r.c <= 5) { g.strokeStyle = 'rgba(80,76,72,.5)'; g.lineWidth = r.w + (r.c < 4 ? 6 : 3); g.setLineDash([.25, 1.4]); g.lineCap = 'butt'; line(g, r.p); g.setLineDash([]); g.lineCap = 'round'; g.strokeStyle = '#c9c5bb'; g.lineWidth = r.w + .9; line(g, r.p); }
   for (const r of rs) { g.strokeStyle = RC[r.c]; g.lineWidth = r.w; line(g, r.p); m.strokeStyle = r.c === 8 ? '#400' : '#f00'; m.lineWidth = r.w; line(m, r.p); }
-  g.lineCap = 'butt';
+  yield; g.lineCap = 'butt';
   for (const r of rs) { if (r.c > 5 || r.c < 1) continue; g.strokeStyle = 'rgba(232,230,220,.86)'; if (r.c < 4) { const n = Math.max(2, Math.round(r.w / 3.3)); for (let i = 1; i < n; i++) { const o = (i / n - .5) * r.w; g.lineWidth = .34; const mid = r.w > 14 && i === Math.floor(n / 2); if (!mid) g.setLineDash([5, 5]); g.strokeStyle = mid ? 'rgba(236,206,120,.9)' : 'rgba(232,230,220,.8)'; line(g, offs(r.p, o)); g.setLineDash([]); } } else { g.lineWidth = .3; g.setLineDash([4, 4]); line(g, r.p); g.setLineDash([]); } g.lineWidth = .26; g.strokeStyle = 'rgba(230,228,218,.65)'; line(g, offs(r.p, r.w / 2 - .7)); line(g, offs(r.p, -r.w / 2 + .7)); }
-  for (const x of c.cross) { g.strokeStyle = '#5a5b60'; g.lineWidth = 5.4; line(g, x.p); g.strokeStyle = '#eceae2'; g.lineWidth = 4.6; g.setLineDash([.75, .75]); line(g, x.p); g.setLineDash([]); }
-  for (const r of c.rails) if (r.l < 1) { g.strokeStyle = '#75695d'; g.lineWidth = 3.8; line(g, r.p); m.strokeStyle = '#000'; m.lineWidth = 3.8; line(m, r.p); g.strokeStyle = '#4b423a'; g.lineWidth = 2.5; g.setLineDash([.35, .5]); line(g, r.p); g.setLineDash([]); g.strokeStyle = '#b9bcbf'; g.lineWidth = .3; line(g, offs(r.p, .6)); line(g, offs(r.p, -.6)); }
-  // 맨홀·얼룩
+  yield; for (const x of c.cross) if (hit(x)) { g.strokeStyle = '#5a5b60'; g.lineWidth = 5.4; line(g, x.p); g.strokeStyle = '#eceae2'; g.lineWidth = 4.6; g.setLineDash([.75, .75]); line(g, x.p); g.setLineDash([]); }
+  for (const r of c.rails) if (r.l < 1 && hit(r)) { g.strokeStyle = '#75695d'; g.lineWidth = 3.8; line(g, r.p); m.strokeStyle = '#000'; m.lineWidth = 3.8; line(m, r.p); g.strokeStyle = '#4b423a'; g.lineWidth = 2.5; g.setLineDash([.35, .5]); line(g, r.p); g.setLineDash([]); g.strokeStyle = '#b9bcbf'; g.lineWidth = .3; line(g, offs(r.p, .6)); line(g, offs(r.p, -.6)); }
+  yield;
   for (const r of rs) if (r.c < 7) for (let i = 1; i < r.p.length; i += 3) { g.fillStyle = 'rgba(30,30,32,.55)'; g.beginPath(); g.arc(r.p[i][0] + 1.4, r.p[i][1] + 1, .55, 0, 7); g.fill(); }
-  const T = (cv2, srgb) => { const t = new THREE.CanvasTexture(cv2); t.flipY = false; t.anisotropy = 8; t.colorSpace = THREE.NoColorSpace; return t; }; return [T(cv), T(mk)];
 }
 export function offs(p, o) { const r = []; for (let i = 0; i < p.length; i++) { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; r.push([p[i][0] - dz / l * o, p[i][1] + dx / l * o]); } return r; }
 export function walk(p, step, fn, s0 = 0) { let s = s0; for (let i = 0; i < p.length - 1; i++) { const dx = p[i + 1][0] - p[i][0], dz = p[i + 1][1] - p[i][1], L = Math.hypot(dx, dz); if (!L) continue; while (s <= L) { fn(p[i][0] + dx * s / L, p[i][1] + dz * s / L, dx / L, dz / L); s += step; } s -= L; } }
@@ -136,35 +143,48 @@ function viaduct(c) { // 고가 도로·철도. 구간마다 따로 부서진다
 }
 const split = (p, m) => { const r = [p[0]]; for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / m)); for (let k = 1; k <= n; k++) r.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } return r; };
 function sources(c) { return c.src || (c.src = []); }
-function stampGlow(c) { // 이 구역과 이웃의 불빛을 2m 격자에 더한다
-  const n = CS / 2, cv = glowCv; glowCx.globalCompositeOperation = 'source-over'; glowCx.fillStyle = '#000'; glowCx.fillRect(0, 0, n, n); glowCx.globalCompositeOperation = 'lighter';
-  const ci = (c.x - X0) / CS, cj = (c.z - Z0) / CS; for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) { const d = i >= 0 && j >= 0 && i < NX && j < NZ && cells[j * NX + i]; if (!d || !d.src) continue; for (const s of d.src) { const x = (s[0] - c.x) / 2, y = (s[1] - c.z) / 2, r = s[5] / 2 * 1.5; if (x < -r || y < -r || x > n + r || y > n + r) continue; const g = glowCx.createRadialGradient(x, y, 0, x, y, r), C = (k) => `rgb(${s[2] * k | 0},${s[3] * k | 0},${s[4] * k | 0})`; g.addColorStop(0, C(120)); g.addColorStop(.4, C(44)); g.addColorStop(1, '#000'); glowCx.fillStyle = g; glowCx.fillRect(x - r, y - r, r * 2, r * 2); } }
-  const im = glowCx.getImageData(0, 0, n, n); const t = new THREE.DataTexture(new Uint8Array(im.data.buffer), n, n); const px = ((c.x / 2) % 1024 + 1024) % 1024, py = ((c.z / 2) % 1024 + 1024) % 1024; renderer.copyTextureToTexture(t, glowTex, null, new THREE.Vector2(px, py)); t.dispose();
+const glowA = new Float32Array(CS / 2 * CS / 2 * 3), glowB = new Uint8Array(CS / 2 * CS / 2 * 4);
+function stampGlow(c) { // 이 구역과 이웃의 불빛을 2m 격자에 더한다. 캔버스를 되읽으면 그래픽 장치를 기다리느라 화면이 끊겨 직접 계산한다
+  const n = CS / 2, A = glowA, O = glowB; A.fill(0);
+  const ci = (c.x - X0) / CS, cj = (c.z - Z0) / CS; for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) { const d = i >= 0 && j >= 0 && i < NX && j < NZ && cells[j * NX + i]; if (!d || !d.src) continue; for (const s of d.src) { const x = (s[0] - c.x) / 2 - .5, y = (s[1] - c.z) / 2 - .5, r = s[5] / 2 * 1.5; if (x < -r || y < -r || x > n + r || y > n + r) continue; const x0 = Math.max(0, Math.ceil(x - r)), x1 = Math.min(n - 1, Math.floor(x + r)), y0 = Math.max(0, Math.ceil(y - r)), y1 = Math.min(n - 1, Math.floor(y + r)), a = s[2], b = s[3], e = s[4]; for (let v = y0; v <= y1; v++) { const dy = (v - y) * (v - y); for (let u = x0; u <= x1; u++) { const t = Math.sqrt(dy + (u - x) * (u - x)) / r; if (t >= 1) continue; const k = t < .4 ? 120 - 190 * t : (1 - t) * 73.333, q = (v * n + u) * 3; A[q] += a * k; A[q + 1] += b * k; A[q + 2] += e * k; } } } }
+  for (let i = 0, q = 0, o = 0; i < n * n; i++, q += 3, o += 4) { O[o] = Math.min(255, A[q]); O[o + 1] = Math.min(255, A[q + 1]); O[o + 2] = Math.min(255, A[q + 2]); O[o + 3] = 255; }
+  const gl = renderer.getContext(); renderer.state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(glowTex).__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, ((c.x / 2) % 1024 + 1024) % 1024, ((c.z / 2) % 1024 + 1024) % 1024, n, n, gl.RGBA, gl.UNSIGNED_BYTE, O);
 }
-export function buildCell(ix) {
-  const c = cells[ix], q = city.q; mb.reset(); const src = []; for (const id of c.ids) { building(B[id], src, q.props); portals(B[id], c); } lamps(c, src); viaduct(c); c.src = src;
-  const n = c.ids.length + 1 + c.vs.length, st = new THREE.DataTexture(new Float32Array(n * 8 * 4), n, 8, THREE.RGBAFormat, THREE.FloatType); for (const b of [...c.ids.map((id) => B[id]), ...c.vs]) if (b.st) st.image.data.set(b.st.row0, b.slot * 4), b.st.hits.forEach((h, i) => st.image.data.set(h, ((i + 1) * n + b.slot) * 4)); st.needsUpdate = true;
-  const g = mb.geom(), [m, sm] = cityMats(st, new THREE.Vector3()), mesh = new THREE.Mesh(g, m), sh = new THREE.Mesh(g, sm); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x + CS / 2, 60, c.z + CS / 2), 260); g.boundingBox = new THREE.Box3(new THREE.Vector3(c.x, 0, c.z), new THREE.Vector3(c.x + CS, 250, c.z + CS)); mesh.matrixAutoUpdate = sh.matrixAutoUpdate = false;
-  const [ta, tm] = ground(c, q.ground), gg = new THREE.PlaneGeometry(CS, CS); gg.rotateX(-Math.PI / 2); { const uv = gg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); } const gm = groundMat(ta, tm), gr = new THREE.Mesh(gg, gm); gr.position.set(c.x + CS / 2, 0, c.z + CS / 2); gr.updateMatrix(); gr.matrixAutoUpdate = false;
+export function buildCell(ix) { const it = cellSteps(ix, []); let r; do r = it.next(); while (!r.done); return r.value; }
+// 한 구역을 조금씩 짓는다. yield 마다 쉬어 갈 수 있다. 다 지어져야 화면에 나온다
+function* cellSteps(ix, tmp) {
+  const c = cells[ix], q = city.q; mb.reset(); const src = []; let w = 0; for (const id of c.ids) { building(B[id], src, q.props); portals(B[id], c); if (++w % 3 === 0) yield; } lamps(c, src); yield; viaduct(c); c.src = src; yield;
+  const g = mb.geom(), tris = mb.x / 3; yield;
+  const [ta, tm] = yield* ground(c, q.ground, tmp); yield;
+  const gg = new THREE.PlaneGeometry(CS, CS); gg.rotateX(-Math.PI / 2); { const uv = gg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); } const gm = groundMat(ta, tm), gr = new THREE.Mesh(gg, gm); gr.position.set(c.x + CS / 2, 0, c.z + CS / 2); gr.updateMatrix(); gr.matrixAutoUpdate = false;
   // 나무
-  const T = []; const R = rng(ix + 3); for (const t of c.trees) T.push([t[0], t[1], .85 + R() * .6]); for (const a of c.areas) { const den = a.k === 2 ? 62 : a.k === 1 ? 420 : 0; if (!den) continue; for (let i = 0; i < CS * CS / den; i++) { const x = c.x + R() * CS, z = c.z + R() * CS; if (inPoly(a.p, x, z) && !(a.R.length > 1 && a.R.slice(1).some((h) => inPoly(h, x, z)))) T.push([x, z, (a.k === 2 ? 1.0 : .8) + R() * .8]); } }
+  const T = []; const R = rng(ix + 3); for (const t of c.trees) T.push([t[0], t[1], .85 + R() * .6]); for (const a of c.areas) { const den = a.k === 2 ? 62 : a.k === 1 ? 420 : 0; if (!den) continue; yield; for (let i = 0; i < CS * CS / den; i++) { const x = c.x + R() * CS, z = c.z + R() * CS; if (inPoly(a.p, x, z) && !(a.R.length > 1 && a.R.slice(1).some((h) => inPoly(h, x, z)))) T.push([x, z, (a.k === 2 ? 1.0 : .8) + R() * .8]); } }
   for (const r of c.roads) if (r.c >= 1 && r.c <= 3 && r.l < 1) for (const s of [-1, 1]) walk(r.p, 13, (x, z, dx, dz) => { const X = x - dz * s * (r.w / 2 + 2.6), Z = z + dx * s * (r.w / 2 + 2.6); if (inC(c, X, Z) && R() < .8) T.push([X, Z, .75 + R() * .3]); }, 6 + s);
-  let im, is; if (T.length) { const max = q.props ? 1600 : 500, N = Math.min(max, T.length); im = new THREE.InstancedMesh(treeG, tMat[0], N); is = new THREE.InstancedMesh(treeG, tMat[1], N); const M = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0); for (let i = 0; i < N; i++) { const t = T[i]; M.compose(new THREE.Vector3(t[0], 0, t[1]), qq.setFromAxisAngle(up, i * 2.4), new THREE.Vector3(t[2], t[2] * (.9 + .3 * ((i * 7) % 5) / 5), t[2])); im.setMatrixAt(i, M); if (c.flat && c.flat.has(i)) flatTree(im, i, c.flat.get(i)); } im.userData.T = T; is.instanceMatrix = im.instanceMatrix; im.frustumCulled = is.frustumCulled = true; im.boundingSphere = is.boundingSphere = g.boundingSphere; }
+  yield; let im, is; if (T.length) { const max = q.props ? 1600 : 500, N = Math.min(max, T.length); im = new THREE.InstancedMesh(treeG, tMat[0], N); is = new THREE.InstancedMesh(treeS, tMat[1], N); const M = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0); for (let i = 0; i < N; i++) { const t = T[i]; M.compose(new THREE.Vector3(t[0], 0, t[1]), qq.setFromAxisAngle(up, i * 2.4), new THREE.Vector3(t[2], t[2] * (.9 + .3 * ((i * 7) % 5) / 5), t[2])); im.setMatrixAt(i, M); if (c.flat && c.flat.has(i)) flatTree(im, i, c.flat.get(i)); } im.userData.T = T; is.instanceMatrix = im.instanceMatrix; im.frustumCulled = is.frustumCulled = true; im.boundingSphere = is.boundingSphere = g.boundingSphere; }
+  yield;
+  const n = c.ids.length + 1 + c.vs.length, st = new THREE.DataTexture(new Float32Array(n * 8 * 4), n, 8, THREE.RGBAFormat, THREE.FloatType); for (const b of [...c.ids.map((id) => B[id]), ...c.vs]) if (b.st) st.image.data.set(b.st.row0, b.slot * 4), b.st.hits.forEach((h, i) => st.image.data.set(h, ((i + 1) * n + b.slot) * 4)); st.needsUpdate = true;
+  const [m, sm] = cityMats(st, new THREE.Vector3()), mesh = new THREE.Mesh(g, m), sh = new THREE.Mesh(g, sm); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x + CS / 2, 60, c.z + CS / 2), 260); g.boundingBox = new THREE.Box3(new THREE.Vector3(c.x, 0, c.z), new THREE.Vector3(c.x + CS, 250, c.z + CS)); mesh.matrixAutoUpdate = sh.matrixAutoUpdate = false;
   city.scene.add(mesh, gr); city.shadow.add(sh); if (im) { city.scene.add(im); city.shadow.add(is); }
-  const L = { c, ix, mesh, sh, gr, im, is, st, n, tris: mb.x / 3, dispose() { city.scene.remove(mesh, gr); city.shadow.remove(sh); if (im) { city.scene.remove(im); city.shadow.remove(is); im.dispose(); } g.dispose(); m.dispose(); sm.dispose(); st.dispose(); ta.dispose(); tm.dispose(); gg.dispose(); gm.dispose(); } };
+  const L = { c, ix, mesh, sh, gr, im, is, st, n, tris, dispose() { city.scene.remove(mesh, gr); city.shadow.remove(sh); if (im) { city.scene.remove(im); city.shadow.remove(is); im.dispose(); } g.dispose(); m.dispose(); sm.dispose(); st.dispose(); ta.dispose(); tm.dispose(); gg.dispose(); gm.dispose(); } };
   city.live.set(ix, L); return L;
 }
 // 건물 상태를 셰이더로 보낸다
 export function push(b) { const L = city.live.get(b.cell); if (!L || !b.st) return; const d = L.st.image.data; d.set(b.st.row0, b.slot * 4); for (let i = 0; i < 6; i++) d.set(b.st.hits[i] || [0, 0, 0, 0], ((i + 1) * L.n + b.slot) * 4); L.st.needsUpdate = true; }
 export function state(b) { return b.st || (b.st = { row0: [0, 0, 0, 0], hits: [] }); }
 // 필요한 구역 목록을 가까운 순서로 채운다. 카메라가 위(북쪽)를 더 멀리 보므로 북쪽을 넓게 잡는다.
-let pend = []; const stampQ = new Set();
-export function stream(x, z, budget = 1, all = false) {
+const stampQ = new Set();
+let job = null; const drop = () => { if (job) job.tmp.forEach((t) => t.dispose()); job = null; };
+// ms: 한 프레임에 쓸 시간. 가까운 구역이 비어 있으면 두 배까지 쓴다
+export function stream(x, z, ms = 3, all = false) {
   const want = [], r = city.q.radius; const ci = Math.floor((x - X0) / CS), cj = Math.floor((z - Z0) / CS); for (let j = cj - r - 1; j <= cj + Math.max(1, r - 1); j++) for (let i = ci - r; i <= ci + r; i++) { if (i < 0 || j < 0 || i >= NX || j >= NZ) continue; const cx = X0 + (i + .5) * CS, cz = Z0 + (j + .5) * CS, d = Math.hypot(cx - x, (cz - z + 110) * (cz > z ? 1.35 : .92)); if (d < (r + .45) * CS) want.push([d, j * NX + i]); } want.sort((a, b) => a[0] - b[0]);
   const set = new Set(want.map((w) => w[1])); for (const [ix, L] of city.live) if (!set.has(ix)) { const cx = L.c.x + CS / 2, cz = L.c.z + CS / 2; if (Math.hypot(cx - x, cz - z) > (r + 1.6) * CS || all) { L.dispose(); city.live.delete(ix); } }
-  let n = 0; for (const [, ix] of want) { if (city.live.has(ix)) continue; buildCell(ix); pend.push(ix); if (++n >= budget && !all) break; }
-  for (const ix of pend) { const i = ix % NX, j = Math.floor(ix / NX); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const k = (j + b) * NX + i + a; if (city.live.has(k)) stampQ.add(k); } } pend = [];
-  let m = 0; if (all || n === 0) for (const k of stampQ) { stampQ.delete(k); if (city.live.has(k)) stampGlow(cells[k]); if (++m >= 3 && !all) break; } return n;
+  const near = (ix) => { const i = ix % NX, j = Math.floor(ix / NX); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const k = (j + b) * NX + i + a; if (i + a >= 0 && i + a < NX && city.live.has(k)) stampQ.add(k); } };
+  if (all) { drop(); for (const [, ix] of want) if (!city.live.has(ix)) { buildCell(ix); near(ix); } for (const k of stampQ) if (city.live.has(k)) stampGlow(cells[k]); stampQ.clear(); return; }
+  const miss = want.find((w) => !city.live.has(w[1])), end = performance.now() + (miss && miss[0] < CS * 1.3 ? ms * 2 : ms);
+  do {
+    if (!job && miss) { const w = want.find((w) => !city.live.has(w[1])); if (w) { const tmp = []; job = { ix: w[1], tmp, it: cellSteps(w[1], tmp) }; } }
+    if (job) { if (job.it.next().done) { near(job.ix); job = null; } } else { const k = stampQ.values().next().value; if (k === undefined) break; stampQ.delete(k); if (city.live.has(k)) stampGlow(cells[k]); }
+  } while (performance.now() < end);
 }
 
 const fm = new THREE.Matrix4(), fr = new THREE.Matrix4(), fp = new THREE.Vector3();
